@@ -230,20 +230,26 @@ public class UserBinaryDictionary extends ExpandableBinaryDictionary {
                 final String shortcut = hasShortcutColumn ? cursor.getString(indexShortcut) : null;
                 final int frequency = cursor.getInt(indexFrequency);
                 final int adjustedFrequency = scaleFrequencyFromDefaultToLatinIme(frequency);
-                // Safeguard against adding really long words.
-                if (word.length() <= MAX_WORD_LENGTH) {
-                    runGCIfRequiredLocked(true /* mindsBlockByGC */);
-                    addUnigramLocked(word, adjustedFrequency, null /* shortcutTarget */,
-                            0 /* shortcutFreq */, false /* isNotAWord */,
-                            false /* isPossiblyOffensive */,
-                            BinaryDictionary.NOT_A_VALID_TIMESTAMP);
-                    if (null != shortcut && shortcut.length() <= MAX_WORD_LENGTH) {
+                if (null != shortcut && !shortcut.isEmpty()) {
+                    // UnknownOS: a Text replacement entry. The phrase (an email address, a
+                    // sentence...) is not a word, so it is not added as one: only the shortcut
+                    // is, to show the phrase as a suggestion while the shortcut is typed.
+                    // InputLogic does the replacement itself.
+                    if (word.length() <= MAX_WORD_LENGTH
+                            && shortcut.length() <= MAX_WORD_LENGTH) {
                         runGCIfRequiredLocked(true /* mindsBlockByGC */);
                         addUnigramLocked(shortcut, adjustedFrequency, word,
                                 USER_DICT_SHORTCUT_FREQUENCY, true /* isNotAWord */,
                                 false /* isPossiblyOffensive */,
                                 BinaryDictionary.NOT_A_VALID_TIMESTAMP);
                     }
+                } else if (word.length() <= MAX_WORD_LENGTH) {
+                    // Safeguard against adding really long words.
+                    runGCIfRequiredLocked(true /* mindsBlockByGC */);
+                    addUnigramLocked(word, adjustedFrequency, null /* shortcutTarget */,
+                            0 /* shortcutFreq */, false /* isNotAWord */,
+                            false /* isPossiblyOffensive */,
+                            BinaryDictionary.NOT_A_VALID_TIMESTAMP);
                 }
                 cursor.moveToNext();
             }

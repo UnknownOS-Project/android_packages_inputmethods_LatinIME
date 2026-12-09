@@ -43,6 +43,7 @@ import com.android.inputmethod.latin.RichInputConnection;
 import com.android.inputmethod.latin.Suggest;
 import com.android.inputmethod.latin.Suggest.OnGetSuggestedWordsCallback;
 import com.android.inputmethod.latin.SuggestedWords;
+import com.android.inputmethod.latin.TextReplacements;
 import com.android.inputmethod.latin.SuggestedWords.SuggestedWordInfo;
 import com.android.inputmethod.latin.WordComposer;
 import com.android.inputmethod.latin.common.Constants;
@@ -86,6 +87,8 @@ public final class InputLogic {
     public SuggestedWords mSuggestedWords = SuggestedWords.getEmptyInstance();
     public final Suggest mSuggest;
     private final DictionaryFacilitator mDictionaryFacilitator;
+    // UnknownOS: Text replacement (shortcut -> phrase), set by LatinIME.onCreate()
+    private TextReplacements mTextReplacements;
 
     public LastComposedWord mLastComposedWord = LastComposedWord.NOT_A_COMPOSED_WORD;
     // This has package visibility so it can be accessed from InputLogicHandler.
@@ -137,6 +140,7 @@ public final class InputLogic {
      * @param settingsValues the current settings values
      */
     public void startInput(final String combiningSpec, final SettingsValues settingsValues) {
+        if (mTextReplacements != null) mTextReplacements.reloadIfNeeded();
         mEnteredText = null;
         mWordBeingCorrectedByCursor = null;
         mConnection.onStartInput();
@@ -896,6 +900,9 @@ public final class InputLogic {
             final LatinIME.UIHandler handler) {
         final int codePoint = event.mCodePoint;
         final SettingsValues settingsValues = inputTransaction.mSettingsValues;
+        // UnknownOS: Text replacement. Before auto-correction, so that a shortcut such as "omw"
+        // is replaced and not corrected into another word first.
+        tryPerformTextReplacement(settingsValues, codePoint);
         final boolean wasComposingWord = mWordComposer.isComposingWord();
         // We avoid sending spaces in languages without spaces if we were composing.
         final boolean shouldAvoidSendingCode = Constants.CODE_SPACE == codePoint
@@ -1913,6 +1920,59 @@ public final class InputLogic {
      *
      * @param alsoResetLastComposedWord whether to also reset the last composed word.
      */
+    public void setTextReplacements(final TextReplacements textReplacements) {
+        mTextReplacements = textReplacements;
+    }
+
+    /** Space, Enter and the punctuation that usually ends a word. */
+    private static boolean isTextReplacementTrigger(final int codePoint) {
+        return Character.isWhitespace(codePoint) || ".,;:!?)".indexOf(codePoint) >= 0;
+    }
+
+    /**
+     * UnknownOS: if the text just before the cursor (back to the last whitespace) is a text
+     * replacement shortcut, replaces it with its phrase. Never in password fields.
+     */
+    private boolean tryPerformTextReplacement(final SettingsValues settingsValues,
+            final int codePoint) {
+        final TextReplacements replacements = mTextReplacements;
+        if (replacements == null || replacements.isEmpty()
+                || !isTextReplacementTrigger(codePoint)
+                || settingsValues.mInputAttributes.mIsPasswordField
+                || mConnection.hasSelection()
+                || mWordComposer.isCursorFrontOrMiddleOfComposingWord()) {
+            return false;
+        }
+        final int max = TextReplacements.MAX_SHORTCUT_LENGTH;
+        final CharSequence before = mConnection.getTextBeforeCursor(max + 1, 0);
+        if (TextUtils.isEmpty(before)) return false;
+        int start = before.length();
+        while (start > 0 && !Character.isWhitespace(before.charAt(start - 1))) start--;
+        if (start == 0 && before.length() > max) return false;
+        String shortcut = before.subSequence(start, before.length()).toString();
+        String phrase = replacements.getPhrase(shortcut);
+        if (phrase == null) {
+            // Allow opening brackets and quotes before the shortcut, as in "(omw".
+            int i = 0;
+            while (i < shortcut.length()
+                    && "([{\"'\u00ab\u201c\u2018".indexOf(shortcut.charAt(i)) >= 0) {
+                i++;
+            }
+            if (i == 0 || i == shortcut.length()) return false;
+            shortcut = shortcut.substring(i);
+            phrase = replacements.getPhrase(shortcut);
+            if (phrase == null) return false;
+        }
+        if (mWordComposer.isComposingWord()) {
+            // Keep the typed shortcut as it is (no auto-correction), then replace it.
+            mConnection.finishComposingText();
+            resetComposingState(true /* alsoResetLastComposedWord */);
+        }
+        mConnection.deleteTextBeforeCursor(shortcut.length());
+        mConnection.commitText(phrase, 1);
+        return true;
+    }
+
     private void resetComposingState(final boolean alsoResetLastComposedWord) {
         mWordComposer.reset();
         if (alsoResetLastComposedWord) {

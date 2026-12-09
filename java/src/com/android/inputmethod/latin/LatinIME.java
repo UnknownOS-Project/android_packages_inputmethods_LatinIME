@@ -166,6 +166,8 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
     private final DictionaryFacilitator mDictionaryFacilitator =
             DictionaryFacilitatorProvider.getDictionaryFacilitator(
                     false /* isNeededForSpellChecking */);
+    // UnknownOS: Text replacement (shortcut -> phrase)
+    private TextReplacements mTextReplacements;
     final InputLogic mInputLogic = new InputLogic(this /* LatinIME */,
             this /* SuggestionStripViewAccessor */, mDictionaryFacilitator);
     // We expect to have only one decoder in almost all cases, hence the default capacity of 1.
@@ -630,6 +632,9 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
         super.onCreate();
 
         mHandler.onCreate();
+        // UnknownOS: Text replacement
+        mTextReplacements = new TextReplacements(this);
+        mInputLogic.setTextReplacements(mTextReplacements);
         mClipboardSuggestionMonitor = new ClipboardSuggestionMonitor(this, this);
 
         // TODO: Resolve mutual dependencies of {@link #loadSettings()} and
@@ -792,6 +797,8 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
 
     @Override
     public void onDestroy() {
+        mInputLogic.setTextReplacements(null);
+        mTextReplacements.close();
         mDictionaryFacilitator.closeDictionaries();
         mSettings.onDestroy();
         unregisterReceiver(mHideSoftInputReceiver);
