@@ -742,6 +742,13 @@ public final class InputLogic {
                 final EditorInfo editorInfo = getCurrentInputEditorInfo();
                 final int imeOptionsActionId =
                         InputTypeUtils.getImeOptionsActionIdFromEditorInfo(editorInfo);
+                if (InputTypeUtils.IME_ACTION_CUSTOM_LABEL == imeOptionsActionId
+                        || EditorInfo.IME_ACTION_NONE != imeOptionsActionId) {
+                    // UnknownOS: Text replacement also on the action key (search, send, go...),
+                    // so "@@" then search sends the phrase, not the shortcut.
+                    tryPerformTextReplacement(inputTransaction.mSettingsValues,
+                            Constants.CODE_ENTER);
+                }
                 if (InputTypeUtils.IME_ACTION_CUSTOM_LABEL == imeOptionsActionId) {
                     // Either we have an actionLabel and we should performEditorAction with
                     // actionId regardless of its value.
